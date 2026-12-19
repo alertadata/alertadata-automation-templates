@@ -1,0 +1,137 @@
+{
+  "name": "Alertadata: Daily Public Tenders Alert to Telegram",
+  "flow": [
+    {
+      "id": 1,
+      "module": "http:ActionSendData",
+      "version": 3,
+      "parameters": {
+        "handleErrors": false,
+        "useNewZLibDeCompress": true
+      },
+      "mapper": {
+        "url": "https://api.apify.com/v2/acts/alertadata~public-tenders-contracts-api/run-sync-get-dataset-items?format=json&timeout=300&memory=1024&maxTotalChargeUsd=1",
+        "method": "post",
+        "headers": [
+          {
+            "name": "Authorization",
+            "value": "Bearer YOUR_APIFY_API_TOKEN"
+          },
+          {
+            "name": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "bodyType": "raw",
+        "contentType": "application/json",
+        "data": "{\"tiposRegistro\":[\"licitacion\"],\"paises\":[\"ES\",\"PT\"],\"texto\":\"software\",\"soloPlazoAbierto\":true,\"detectadosDesde\":\"{{formatDate(addDays(now; -1); \"YYYY-MM-DD\")}}\",\"orden\":\"detectados\",\"maxResultados\":30}",
+        "parseResponse": true,
+        "timeout": 300,
+        "followRedirect": true,
+        "followAllRedirects": false
+      },
+      "metadata": {
+        "designer": {
+          "x": 0,
+          "y": 0
+        },
+        "notes": "Runs Alertadata Public Tenders & Awards API on Apify. Replace YOUR_APIFY_API_TOKEN and customize paises/texto."
+      }
+    },
+    {
+      "id": 2,
+      "module": "builtin:BasicFeeder",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "array": "{{1.data}}"
+      },
+      "metadata": {
+        "designer": {
+          "x": 300,
+          "y": 0
+        },
+        "notes": "Iterates through each tender returned by Alertadata."
+      }
+    },
+    {
+      "id": 3,
+      "module": "util:TextAggregator",
+      "version": 1,
+      "parameters": {
+        "rowSeparator": "\n\n",
+        "feeder": 2
+      },
+      "filter": {
+        "name": "Valid tender record",
+        "conditions": [
+          [
+            {
+              "a": "{{2.titulo}}",
+              "o": "exist"
+            }
+          ]
+        ]
+      },
+      "mapper": {
+        "value": "• {{2.titulo}}\n  {{2.organismo}} ({{2.pais}}) · {{ifempty(2.importe; \"N/A\")}} {{2.moneda}} · Deadline: {{ifempty(2.f_limite; \"N/A\")}}\n  {{2.url}}"
+      },
+      "metadata": {
+        "designer": {
+          "x": 600,
+          "y": 0
+        },
+        "notes": "Combines all matching tenders into one clean daily digest."
+      }
+    },
+    {
+      "id": 4,
+      "module": "telegram:SendMessage",
+      "version": 1,
+      "parameters": {},
+      "filter": {
+        "name": "Only send when tenders found",
+        "conditions": [
+          [
+            {
+              "a": "{{length(3.text)}}",
+              "b": "0",
+              "o": "number:greater"
+            }
+          ]
+        ]
+      },
+      "mapper": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "Alertadata · Daily Public Tenders\n\n{{3.text}}",
+        "disableWebPagePreview": true
+      },
+      "metadata": {
+        "designer": {
+          "x": 900,
+          "y": 0
+        },
+        "notes": "Connect your Telegram Bot and replace YOUR_TELEGRAM_CHAT_ID."
+      }
+    }
+  ],
+  "metadata": {
+    "instant": false,
+    "version": 1,
+    "scenario": {
+      "roundtrips": 1,
+      "maxErrors": 3,
+      "autoCommit": true,
+      "autoCommitTriggerLast": true,
+      "sequential": false,
+      "confidential": false,
+      "dataloss": false,
+      "dlq": false,
+      "freshVariables": false
+    },
+    "designer": {
+      "orphans": []
+    },
+    "zone": "Europe/Madrid"
+  }
+}

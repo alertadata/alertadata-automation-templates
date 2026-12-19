@@ -1,0 +1,266 @@
+{
+  "name": "Alertadata: Daily Building Permits Alert to Slack (Apify)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Alertadata: Daily Building Permits Alert (Slack)\n\nMonitors new municipal building permits and construction filings every morning using **Alertadata Building Permits & Planning API** on Apify (`alertadata/building-permits-planning-api`), filters by country, city, work type and minimum project value, and posts a clean digest to Slack. Contains official open data only — zero personal data.\n\n### Setup (2 minutes)\n1. Create a **Header Auth** credential in n8n:\n   - Name: `Authorization`\n   - Value: `Bearer YOUR_APIFY_API_TOKEN`\n   *(First 10 records of every run are free on Apify.)*\n2. Edit **Set city & project filters** (`countries`, `cities`, `workTypes`, `minValue`, `maxResults`).\n3. Select your **Slack** credential and replace `YOUR_SLACK_CHANNEL_ID`.\n4. Run once to test, then activate.\n\nMore datasets & daily files: https://alertadata.com/?ref=n8n-templates",
+        "height": 390,
+        "width": 450,
+        "color": 4
+      },
+      "id": "ad-permits-note-01",
+      "name": "About this template",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -320,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "15 8 * * *"
+            }
+          ]
+        }
+      },
+      "id": "ad-permits-sched-02",
+      "name": "Every morning at 08:15",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "p-countries",
+              "name": "countries",
+              "value": "={{ ['US'] }}",
+              "type": "array"
+            },
+            {
+              "id": "p-cities",
+              "name": "cities",
+              "value": "={{ ['Chicago', 'New York'] }}",
+              "type": "array"
+            },
+            {
+              "id": "p-worktypes",
+              "name": "workTypes",
+              "value": "={{ ['nueva_construccion'] }}",
+              "type": "array"
+            },
+            {
+              "id": "p-minval",
+              "name": "minValue",
+              "value": 500000,
+              "type": "number"
+            },
+            {
+              "id": "p-max",
+              "name": "maxResults",
+              "value": 30,
+              "type": "number"
+            },
+            {
+              "id": "p-since",
+              "name": "detectedSince",
+              "value": "={{ $now.minus({ days: 1 }).toFormat('yyyy-MM-dd') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ad-permits-set-03",
+      "name": "Set city & project filters",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/alertadata~building-permits-planning-api/run-sync-get-dataset-items?format=json&timeout=300&memory=4096&maxTotalChargeUsd=1",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ paises: $json.countries, ciudades: $json.cities, tiposObra: $json.workTypes, importeMin: $json.minValue, detectadosDesde: $json.detectedSince, orden: 'detectados', maxResultados: $json.maxResults }) }}",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "ad-permits-http-04",
+      "name": "Fetch new building permits (Alertadata Apify)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_APIFY_HEADER_AUTH_ID",
+          "name": "Apify Bearer Token (replace)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all().map((i) => i.json).filter((r) => r && typeof r === 'object' && !r.error && (r.id || r.id_origen || r.direccion));\nconst seen = new Set();\nconst unique = [];\nfor (const r of items) {\n  const key = r.id || r.id_origen || `${r.jurisdiccion || ''}:${r.direccion || ''}`;\n  if (seen.has(key)) continue;\n  seen.add(key);\n  unique.push(r);\n}\nif (unique.length === 0) {\n  return [{ json: { hasResults: false, count: 0, text: '' } }];\n}\nconst lines = unique.slice(0, 15).map((r, idx) => {\n  const city = r.municipio || r.jurisdiccion || r.region || 'Unknown city';\n  const amount = r.importe != null ? `${Number(r.importe).toLocaleString('en-US')} ${r.moneda || ''}`.trim() : 'N/A';\n  const contractor = r.empresa ? ` · Contractor: ${r.empresa}` : '';\n  const link = r.fuente_url ? ` (<${r.fuente_url}|source>)` : '';\n  return `${idx + 1}. *${city}* — ${r.tipo_obra || r.tipo_original || 'Permit'} · ${r.direccion || 'No address'} · *${amount}*${contractor} · Issued: ${r.f_emision || r.f_solicitud || 'N/A'}${link}`;\n});\nconst header = `*Alertadata · ${unique.length} new building permit(s) detected*\\n`;\nconst extra = unique.length > 15 ? `\\n_+ ${unique.length - 15} more permits in this run._` : '';\nreturn [{ json: { hasResults: true, count: unique.length, text: header + '\\n' + lines.join('\\n') + extra } }];"
+      },
+      "id": "ad-permits-code-05",
+      "name": "Deduplicate & format Slack digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        920,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-has-permits",
+              "leftValue": "={{ $json.hasResults }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "ad-permits-if-06",
+      "name": "Any new permits?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1160,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "post",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "YOUR_SLACK_CHANNEL_ID",
+          "mode": "id"
+        },
+        "text": "={{ $json.text }}",
+        "otherOptions": {
+          "unfurl_links": false,
+          "unfurl_media": false
+        }
+      },
+      "id": "ad-permits-slack-07",
+      "name": "Send Slack alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        1400,
+        280
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "REPLACE_SLACK_CREDENTIAL_ID",
+          "name": "Slack Bot OAuth (replace)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every morning at 08:15": {
+      "main": [
+        [
+          {
+            "node": "Set city & project filters",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set city & project filters": {
+      "main": [
+        [
+          {
+            "node": "Fetch new building permits (Alertadata Apify)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch new building permits (Alertadata Apify)": {
+      "main": [
+        [
+          {
+            "node": "Deduplicate & format Slack digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deduplicate & format Slack digest": {
+      "main": [
+        [
+          {
+            "node": "Any new permits?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any new permits?": {
+      "main": [
+        [
+          {
+            "node": "Send Slack alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

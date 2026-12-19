@@ -1,0 +1,161 @@
+{
+  "name": "Alertadata: Weekly Target Company Jobs to Google Sheets",
+  "flow": [
+    {
+      "id": 1,
+      "module": "http:ActionSendData",
+      "version": 3,
+      "parameters": {
+        "handleErrors": false,
+        "useNewZLibDeCompress": true
+      },
+      "mapper": {
+        "url": "https://api.apify.com/v2/acts/alertadata~ofertas-empleo-espana-ue/run-sync-get-dataset-items?format=json&timeout=300&memory=1024&maxTotalChargeUsd=1",
+        "method": "post",
+        "headers": [
+          {
+            "name": "Authorization",
+            "value": "Bearer YOUR_APIFY_API_TOKEN"
+          },
+          {
+            "name": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "bodyType": "raw",
+        "contentType": "application/json",
+        "data": "{\"modo\":\"nuevas\",\"paises\":[\"ES\",\"GB\",\"DE\"],\"empresas\":[\"Stripe\",\"Datadog\",\"Cloudflare\"],\"publicadasUltimosDias\":7,\"maxResultados\":100}",
+        "parseResponse": true,
+        "timeout": 300,
+        "followRedirect": true,
+        "followAllRedirects": false
+      },
+      "metadata": {
+        "designer": {
+          "x": 0,
+          "y": 0
+        },
+        "notes": "Fetches new job postings from target companies via Alertadata Job Postings API on Apify."
+      }
+    },
+    {
+      "id": 2,
+      "module": "builtin:BasicFeeder",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "array": "{{1.data}}"
+      },
+      "metadata": {
+        "designer": {
+          "x": 300,
+          "y": 0
+        },
+        "notes": "Iterates through each job posting."
+      }
+    },
+    {
+      "id": 3,
+      "module": "google-sheets:filterRows",
+      "version": 2,
+      "parameters": {},
+      "filter": {
+        "name": "Valid job record",
+        "conditions": [
+          [
+            {
+              "a": "{{2.id}}",
+              "o": "exist"
+            }
+          ]
+        ]
+      },
+      "mapper": {
+        "spreadsheetId": "YOUR_GOOGLE_SHEET_ID",
+        "sheetId": "Sheet1",
+        "includesHeaders": true,
+        "filter": [
+          [
+            {
+              "a": "0",
+              "b": "{{2.id}}",
+              "o": "text:equal"
+            }
+          ]
+        ],
+        "limit": 1
+      },
+      "metadata": {
+        "designer": {
+          "x": 600,
+          "y": 0
+        },
+        "notes": "Checks column A (job_id) in Google Sheets to avoid duplicates."
+      }
+    },
+    {
+      "id": 4,
+      "module": "google-sheets:addRow",
+      "version": 2,
+      "parameters": {},
+      "filter": {
+        "name": "Only append new jobs",
+        "conditions": [
+          [
+            {
+              "a": "{{3.__IMTLENGTH__}}",
+              "b": "0",
+              "o": "number:equal"
+            }
+          ]
+        ]
+      },
+      "mapper": {
+        "spreadsheetId": "YOUR_GOOGLE_SHEET_ID",
+        "sheetId": "Sheet1",
+        "includesHeaders": true,
+        "values": {
+          "0": "{{2.id}}",
+          "1": "{{2.empresa}}",
+          "2": "{{2.titulo}}",
+          "3": "{{2.pais}}",
+          "4": "{{2.ciudad}}",
+          "5": "{{2.remoto}}",
+          "6": "{{2.departamento}}",
+          "7": "{{2.f_publicacion}}",
+          "8": "{{2.primera_vista}}",
+          "9": "{{2.ats}}",
+          "10": "{{2.url}}"
+        },
+        "valueInputOption": "USER_ENTERED",
+        "insertDataOption": "INSERT_ROWS"
+      },
+      "metadata": {
+        "designer": {
+          "x": 900,
+          "y": 0
+        },
+        "notes": "Appends each new job posting as a row in Google Sheets."
+      }
+    }
+  ],
+  "metadata": {
+    "instant": false,
+    "version": 1,
+    "scenario": {
+      "roundtrips": 1,
+      "maxErrors": 3,
+      "autoCommit": true,
+      "autoCommitTriggerLast": true,
+      "sequential": false,
+      "confidential": false,
+      "dataloss": false,
+      "dlq": false,
+      "freshVariables": false
+    },
+    "designer": {
+      "orphans": []
+    },
+    "zone": "Europe/Madrid"
+  }
+}

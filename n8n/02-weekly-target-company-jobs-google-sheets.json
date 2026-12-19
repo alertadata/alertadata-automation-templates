@@ -1,0 +1,217 @@
+{
+  "name": "Alertadata: Weekly Target Company Jobs to Google Sheets (Apify)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Alertadata: Weekly Target Company Jobs (Google Sheets)\n\nTracks newly published job postings from your target companies every Monday using **Alertadata Job Postings API** on Apify (`alertadata/ofertas-empleo-espana-ue`), deduplicates by `job_id`, and appends only new rows to Google Sheets.\n\n### Setup (2 minutes)\n1. Create a **Header Auth** credential in n8n:\n   - Name: `Authorization`\n   - Value: `Bearer YOUR_APIFY_API_TOKEN`\n   *(First 10 records of every run are free on Apify.)*\n2. Edit **Set target companies** (`companies`, `countries`, `daysBack`, `maxResults`).\n3. Select your **Google Sheets** credential and replace `YOUR_GOOGLE_SHEET_ID`.\n4. Add header row in `Sheet1`: `job_id`, `company`, `title`, `country`, `city`, `remote`, `department`, `published_date`, `first_seen`, `source_ats`, `url`.\n5. Run once to verify, then activate.\n\nMore datasets & daily files: https://alertadata.com/?ref=n8n-templates",
+        "height": 390,
+        "width": 450,
+        "color": 4
+      },
+      "id": "ad-jobs-note-01",
+      "name": "About this template",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -320,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 8 * * 1"
+            }
+          ]
+        }
+      },
+      "id": "ad-jobs-sched-02",
+      "name": "Every Monday at 08:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "j-companies",
+              "name": "companies",
+              "value": "={{ ['Stripe', 'Datadog', 'Cloudflare'] }}",
+              "type": "array"
+            },
+            {
+              "id": "j-countries",
+              "name": "countries",
+              "value": "={{ ['ES', 'GB', 'DE'] }}",
+              "type": "array"
+            },
+            {
+              "id": "j-days",
+              "name": "daysBack",
+              "value": 7,
+              "type": "number"
+            },
+            {
+              "id": "j-max",
+              "name": "maxResults",
+              "value": 100,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ad-jobs-set-03",
+      "name": "Set target companies",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/alertadata~ofertas-empleo-espana-ue/run-sync-get-dataset-items?format=json&timeout=300&memory=1024&maxTotalChargeUsd=1",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ modo: 'nuevas', paises: $json.countries, empresas: $json.companies, publicadasUltimosDias: $json.daysBack, maxResultados: $json.maxResults }) }}",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "ad-jobs-http-04",
+      "name": "Fetch weekly jobs (Alertadata Apify)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_APIFY_HEADER_AUTH_ID",
+          "name": "Apify Bearer Token (replace)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all().map((i) => i.json).filter((r) => r && typeof r === 'object' && !r.error && (r.id || r.url || r.titulo));\nconst seen = new Set();\nconst rows = [];\nfor (const r of items) {\n  const key = r.id || r.url;\n  if (!key || seen.has(key)) continue;\n  seen.add(key);\n  rows.push({\n    json: {\n      job_id: String(r.id || r.url || ''),\n      company: String(r.empresa || r.company || ''),\n      title: String(r.titulo || r.title || ''),\n      country: String(r.pais || r.country || ''),\n      city: String(r.ciudad || r.city || r.ubicacion || ''),\n      remote: r.remoto === true ? 'Yes' : (r.remoto === false ? 'No' : String(r.remoto || '')),\n      department: String(r.departamento || r.department || ''),\n      published_date: String(r.f_publicacion || r.fecha_publicacion || ''),\n      first_seen: String(r.primera_vista || r.visto_por_primera_vez || ''),\n      source_ats: String(r.ats || r.fuente || ''),\n      url: String(r.url || '')\n    }\n  });\n}\nreturn rows;"
+      },
+      "id": "ad-jobs-code-05",
+      "name": "Normalize & deduplicate jobs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        920,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Sheet1",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "job_id"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "ad-jobs-sheets-06",
+      "name": "Google Sheets – upsert new jobs",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1160,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2 (replace)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every Monday at 08:30": {
+      "main": [
+        [
+          {
+            "node": "Set target companies",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set target companies": {
+      "main": [
+        [
+          {
+            "node": "Fetch weekly jobs (Alertadata Apify)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch weekly jobs (Alertadata Apify)": {
+      "main": [
+        [
+          {
+            "node": "Normalize & deduplicate jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize & deduplicate jobs": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets – upsert new jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

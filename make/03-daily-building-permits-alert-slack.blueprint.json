@@ -1,0 +1,139 @@
+{
+  "name": "Alertadata: Daily Building Permits Alert to Slack",
+  "flow": [
+    {
+      "id": 1,
+      "module": "http:ActionSendData",
+      "version": 3,
+      "parameters": {
+        "handleErrors": false,
+        "useNewZLibDeCompress": true
+      },
+      "mapper": {
+        "url": "https://api.apify.com/v2/acts/alertadata~building-permits-planning-api/run-sync-get-dataset-items?format=json&timeout=300&memory=4096&maxTotalChargeUsd=1",
+        "method": "post",
+        "headers": [
+          {
+            "name": "Authorization",
+            "value": "Bearer YOUR_APIFY_API_TOKEN"
+          },
+          {
+            "name": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "bodyType": "raw",
+        "contentType": "application/json",
+        "data": "{\"paises\":[\"US\"],\"ciudades\":[\"Chicago\",\"New York\"],\"tiposObra\":[\"nueva_construccion\"],\"importeMin\":500000,\"detectadosDesde\":\"{{formatDate(addDays(now; -1); \"YYYY-MM-DD\")}}\",\"orden\":\"detectados\",\"maxResultados\":30}",
+        "parseResponse": true,
+        "timeout": 300,
+        "followRedirect": true,
+        "followAllRedirects": false
+      },
+      "metadata": {
+        "designer": {
+          "x": 0,
+          "y": 0
+        },
+        "notes": "Runs Alertadata Building Permits & Planning API on Apify. Official open data only — zero personal data."
+      }
+    },
+    {
+      "id": 2,
+      "module": "builtin:BasicFeeder",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "array": "{{1.data}}"
+      },
+      "metadata": {
+        "designer": {
+          "x": 300,
+          "y": 0
+        },
+        "notes": "Iterates through each building permit record."
+      }
+    },
+    {
+      "id": 3,
+      "module": "util:TextAggregator",
+      "version": 1,
+      "parameters": {
+        "rowSeparator": "\n",
+        "feeder": 2
+      },
+      "filter": {
+        "name": "Valid permit record",
+        "conditions": [
+          [
+            {
+              "a": "{{2.id}}",
+              "o": "exist"
+            }
+          ]
+        ]
+      },
+      "mapper": {
+        "value": "• *{{ifempty(2.municipio; 2.jurisdiccion)}}* — {{ifempty(2.tipo_obra; 2.tipo_original)}} · {{ifempty(2.direccion; \"No address\")}} · *{{ifempty(2.importe; \"N/A\")}} {{2.moneda}}* · Issued: {{ifempty(2.f_emision; 2.f_solicitud)}} {{if(2.fuente_url; \"(<\" + 2.fuente_url + \"|source>)\"; \"\")}}"
+      },
+      "metadata": {
+        "designer": {
+          "x": 600,
+          "y": 0
+        },
+        "notes": "Builds one Slack digest message with all new permits."
+      }
+    },
+    {
+      "id": 4,
+      "module": "slack:CreateMessage",
+      "version": 4,
+      "parameters": {},
+      "filter": {
+        "name": "Only post when permits found",
+        "conditions": [
+          [
+            {
+              "a": "{{length(3.text)}}",
+              "b": "0",
+              "o": "number:greater"
+            }
+          ]
+        ]
+      },
+      "mapper": {
+        "channelType": "public",
+        "channel": "YOUR_SLACK_CHANNEL_ID",
+        "text": "*Alertadata · Daily Building Permits*\n\n{{3.text}}",
+        "unfurlLinks": false,
+        "unfurlMedia": false
+      },
+      "metadata": {
+        "designer": {
+          "x": 900,
+          "y": 0
+        },
+        "notes": "Connect your Slack workspace and replace YOUR_SLACK_CHANNEL_ID."
+      }
+    }
+  ],
+  "metadata": {
+    "instant": false,
+    "version": 1,
+    "scenario": {
+      "roundtrips": 1,
+      "maxErrors": 3,
+      "autoCommit": true,
+      "autoCommitTriggerLast": true,
+      "sequential": false,
+      "confidential": false,
+      "dataloss": false,
+      "dlq": false,
+      "freshVariables": false
+    },
+    "designer": {
+      "orphans": []
+    },
+    "zone": "Europe/Madrid"
+  }
+}

@@ -1,0 +1,247 @@
+{
+  "name": "Alertadata: Daily Public Tenders Alert to Telegram (Apify)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Alertadata: Daily Public Tenders Alert (Telegram)\n\nFetches newly detected open public tenders every morning from **Alertadata Public Tenders & Awards API** on Apify (`alertadata/public-tenders-contracts-api`), filters by country and keyword, deduplicates results, and sends a clean digest to Telegram.\n\n### Setup (2 minutes)\n1. Create a **Header Auth** credential in n8n:\n   - Name: `Authorization`\n   - Value: `Bearer YOUR_APIFY_API_TOKEN`\n   *(Get your token at Apify Console → Settings → API & Integrations. First 10 records of every run are free.)*\n2. Edit the **Set search filters** node (`countries`, `keyword`, `maxResults`).\n3. Select your **Telegram** credential and set `YOUR_TELEGRAM_CHAT_ID`.\n4. Run once to test, then activate the workflow.\n\nMore datasets & daily files: https://alertadata.com/?ref=n8n-templates",
+        "height": 360,
+        "width": 440,
+        "color": 4
+      },
+      "id": "ad-tenders-note-01",
+      "name": "About this template",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -300,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * *"
+            }
+          ]
+        }
+      },
+      "id": "ad-tenders-sched-02",
+      "name": "Every morning at 08:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f-countries",
+              "name": "countries",
+              "value": "={{ ['ES', 'PT'] }}",
+              "type": "array"
+            },
+            {
+              "id": "f-keyword",
+              "name": "keyword",
+              "value": "software",
+              "type": "string"
+            },
+            {
+              "id": "f-max",
+              "name": "maxResults",
+              "value": 30,
+              "type": "number"
+            },
+            {
+              "id": "f-since",
+              "name": "detectedSince",
+              "value": "={{ $now.minus({ days: 1 }).toFormat('yyyy-MM-dd') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ad-tenders-set-03",
+      "name": "Set search filters",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/alertadata~public-tenders-contracts-api/run-sync-get-dataset-items?format=json&timeout=300&memory=1024&maxTotalChargeUsd=1",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tiposRegistro: ['licitacion'], paises: $json.countries, texto: $json.keyword, soloPlazoAbierto: true, detectadosDesde: $json.detectedSince, orden: 'detectados', maxResultados: $json.maxResults }) }}",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "ad-tenders-http-04",
+      "name": "Fetch new tenders (Alertadata Apify)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_APIFY_HEADER_AUTH_ID",
+          "name": "Apify Bearer Token (replace)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst items = $input.all().map((i) => i.json).filter((r) => r && typeof r === 'object' && !r.error && (r.id || r.titulo));\nconst seen = new Set();\nconst unique = [];\nfor (const r of items) {\n  const key = r.id || r.url || r.titulo;\n  if (seen.has(key)) continue;\n  seen.add(key);\n  unique.push(r);\n}\nif (unique.length === 0) {\n  return [{ json: { hasResults: false, count: 0, message: '' } }];\n}\nconst lines = unique.slice(0, 15).map((r, idx) => {\n  const amount = r.importe != null ? `${Number(r.importe).toLocaleString('en-US')} ${r.moneda || ''}`.trim() : 'N/A';\n  const deadline = r.f_limite || 'N/A';\n  const link = r.url ? `\\n<a href=\"${esc(r.url)}\">Open notice</a>` : '';\n  return `<b>${idx + 1}. ${esc(r.titulo || 'Untitled tender')}</b>\\n${esc(r.organismo || 'Public body')} (${esc(r.pais || '')}) · ${esc(amount)} · Deadline: ${esc(deadline)}${link}`;\n});\nconst header = `<b>Alertadata · ${unique.length} new public tender(s)</b>\\n`;\nconst extra = unique.length > 15 ? `\\n<i>+ ${unique.length - 15} more tenders in this run.</i>` : '';\nreturn [{ json: { hasResults: true, count: unique.length, message: header + '\\n' + lines.join('\\n\\n') + extra } }];"
+      },
+      "id": "ad-tenders-code-05",
+      "name": "Filter & build Telegram digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        920,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-has-tenders",
+              "leftValue": "={{ $json.hasResults }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "ad-tenders-if-06",
+      "name": "Any new tenders?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1160,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.message }}",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "ad-tenders-tg-07",
+      "name": "Send Telegram alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1400,
+        280
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram Bot API (replace)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every morning at 08:00": {
+      "main": [
+        [
+          {
+            "node": "Set search filters",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set search filters": {
+      "main": [
+        [
+          {
+            "node": "Fetch new tenders (Alertadata Apify)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch new tenders (Alertadata Apify)": {
+      "main": [
+        [
+          {
+            "node": "Filter & build Telegram digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter & build Telegram digest": {
+      "main": [
+        [
+          {
+            "node": "Any new tenders?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any new tenders?": {
+      "main": [
+        [
+          {
+            "node": "Send Telegram alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
