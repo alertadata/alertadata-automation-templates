@@ -1,0 +1,367 @@
+{
+  "name": "Alertadata: Daily Tenders + Job Postings Digest (Email / Slack / Sheets)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Alertadata: Daily Tenders + Direct Job Postings Digest (no scraping)\n\nPulls structured records from official sources through the **Alertadata APIs on Apify** (alertadata/public-tenders-contracts-api and alertadata/ofertas-empleo-espana-ue): no HTML scraping, no WAF blocks, no headless browser.\n\n### Setup\n1. Create a **Header Auth** credential: Name 'Authorization', Value 'Bearer YOUR_APIFY_API_TOKEN'.\n2. Edit **Set filters** (countries, CPV prefixes, minimum budget, job keyword).\n3. Pick your output: email, Slack or Google Sheets (disabled by default; enable the ones you use).\n4. Run once, then activate.\n\nMore: https://alertadata.com/?ref=n8n-templates",
+        "height": 420,
+        "width": 460,
+        "color": 4
+      },
+      "id": "n0",
+      "name": "About this template",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -360,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "n1",
+      "name": "Every weekday at 08:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        140,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "s0",
+              "name": "countries",
+              "value": "={{ ['ES','PT'] }}",
+              "type": "array"
+            },
+            {
+              "id": "s1",
+              "name": "cpvPrefixes",
+              "value": "={{ ['45','48','71'] }}",
+              "type": "array"
+            },
+            {
+              "id": "s2",
+              "name": "minBudget",
+              "value": 100000,
+              "type": "number"
+            },
+            {
+              "id": "s3",
+              "name": "jobKeyword",
+              "value": "data engineer",
+              "type": "string"
+            },
+            {
+              "id": "s4",
+              "name": "jobCountries",
+              "value": "={{ ['ES'] }}",
+              "type": "array"
+            },
+            {
+              "id": "s5",
+              "name": "maxResults",
+              "value": 50,
+              "type": "number"
+            },
+            {
+              "id": "s6",
+              "name": "since",
+              "value": "={{ $now.minus({ days: 1 }).toFormat('yyyy-MM-dd') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "n2",
+      "name": "Set filters",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        360,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "options": {
+          "timeout": 300000
+        },
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/alertadata~public-tenders-contracts-api/run-sync-get-dataset-items?format=json&timeout=300&memory=1024&maxTotalChargeUsd=1",
+        "jsonBody": "={{ JSON.stringify({ tiposRegistro: ['licitacion'], paises: $json.countries, soloPlazoAbierto: true, detectadosDesde: $json.since, orden: 'detectados', maxResultados: $json.maxResults }) }}"
+      },
+      "id": "n3",
+      "name": "Fetch open tenders",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        580,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Apify Bearer token"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "options": {
+          "timeout": 300000
+        },
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/alertadata~ofertas-empleo-espana-ue/run-sync-get-dataset-items?format=json&timeout=300&memory=1024&maxTotalChargeUsd=1",
+        "jsonBody": "={{ JSON.stringify({ modo: 'nuevas', paises: $('Set filters').first().json.jobCountries, publicadasUltimosDias: 1, maxResultados: $('Set filters').first().json.maxResults }) }}"
+      },
+      "id": "n4",
+      "name": "Fetch job postings",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        800,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Apify Bearer token"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const f = $('Set filters').first().json;\nconst tenders = $('Fetch open tenders').all().map(i => i.json).filter(r => r && !r.error && (r.id || r.url));\nconst jobs = $('Fetch job postings').all().map(i => i.json).filter(r => r && !r.error && (r.id || r.url));\nconst seen = new Set();\nconst out = [];\nfor (const r of tenders) {\n  const key = 'T:' + (r.id || r.url);\n  if (seen.has(key)) continue;\n  const budget = parseFloat(r.importe || '0');\n  const cpv = String(r.cpv || '');\n  if (!Number.isFinite(budget) || budget < f.minBudget) continue;\n  if (f.cpvPrefixes.length && !cpv.split(/[;,\\s]+/).some(c => f.cpvPrefixes.some(p => c.startsWith(p)))) continue;\n  seen.add(key);\n  out.push({ json: { kind: 'tender', id: String(r.id || r.url), country: r.pais || '', title: r.titulo || '', buyer_or_company: r.organismo || '', cpv, amount: budget, currency: r.moneda || '', deadline: r.f_limite || '', url: r.url || '' } });\n}\nconst kw = String(f.jobKeyword || '').toLowerCase();\nfor (const r of jobs) {\n  const key = 'J:' + (r.id || r.url);\n  if (seen.has(key)) continue;\n  if (kw && !String(r.titulo || '').toLowerCase().includes(kw)) continue;\n  seen.add(key);\n  out.push({ json: { kind: 'job', id: String(r.id || r.url), country: r.pais || '', title: r.titulo || '', buyer_or_company: r.empresa || '', cpv: '', amount: 0, currency: '', deadline: '', url: r.url || '' } });\n}\nreturn out;"
+      },
+      "id": "n5",
+      "name": "Filter + deduplicate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1020,
+        300
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "removeItemsRepeatedInPreviousExecutions",
+        "dedupeValue": "={{ $json.id }}",
+        "options": {}
+      },
+      "id": "n6",
+      "name": "Skip already sent IDs",
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [
+        1240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(i => i.json);\nconst t = rows.filter(r => r.kind === 'tender').sort((a, b) => b.amount - a.amount).slice(0, 10);\nconst j = rows.filter(r => r.kind === 'job').slice(0, 10);\nconst lines = ['Daily digest: ' + rows.length + ' new matches', '', 'Top tenders:'];\nt.forEach((r, i) => lines.push((i + 1) + '. ' + r.title + ' | ' + r.buyer_or_company + ' (' + r.country + ') | ' + r.amount.toLocaleString('en-US') + ' ' + r.currency + ' | deadline ' + r.deadline + ' | ' + r.url));\nlines.push('', 'Job postings:');\nj.forEach((r, i) => lines.push((i + 1) + '. ' + r.title + ' | ' + r.buyer_or_company + ' (' + r.country + ') | ' + r.url));\nreturn [{ json: { count: rows.length, subject: 'Alertadata digest: ' + rows.length + ' new matches', text: lines.join('\\n') } }];"
+      },
+      "id": "n7",
+      "name": "Build digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1460,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "alerts@example.com",
+        "toEmail": "team@example.com",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}",
+        "options": {}
+      },
+      "id": "n8",
+      "name": "Send email digest",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1680,
+        100
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "YOUR_SLACK_CHANNEL",
+          "mode": "name"
+        },
+        "text": "={{ $json.text }}",
+        "otherOptions": {}
+      },
+      "id": "n9",
+      "name": "Post to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        1680,
+        300
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      },
+      "id": "n10",
+      "name": "Append to Google Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1460,
+        420
+      ],
+      "disabled": true
+    }
+  ],
+  "connections": {
+    "Every weekday at 08:00": {
+      "main": [
+        [
+          {
+            "node": "Set filters",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set filters": {
+      "main": [
+        [
+          {
+            "node": "Fetch open tenders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch open tenders": {
+      "main": [
+        [
+          {
+            "node": "Fetch job postings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch job postings": {
+      "main": [
+        [
+          {
+            "node": "Filter + deduplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter + deduplicate": {
+      "main": [
+        [
+          {
+            "node": "Skip already sent IDs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skip already sent IDs": {
+      "main": [
+        [
+          {
+            "node": "Build digest",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Append to Google Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build digest": {
+      "main": [
+        [
+          {
+            "node": "Send email digest",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Post to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
