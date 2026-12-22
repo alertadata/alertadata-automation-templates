@@ -1,5 +1,8 @@
 # Alertadata Automation Templates for n8n & Make
 
+> **Alertadata** — Direct-from-source public tenders, employer job postings, building permits, company records & official economic calendar: **53 unique products** (**44** live APIs on Apify · **31** daily CSV/JSON packages on Gumroad · **1,575,507** daily indexed records).
+> **[Website](https://alertadata.com/?ref=github)** · **[Datasets](https://alertadata.com/datasets?ref=github)** · **[AI Agents & MCP](https://alertadata.com/agents?ref=github)** · Support: `soporte@alertadata.com`
+
 Ready-to-import, free workflow templates for **n8n** and **Make** powered by [Alertadata](https://alertadata.com/?ref=n8n-templates) direct-from-source APIs on [Apify](https://apify.com/alertadata).
 
 - **No community nodes required:** every n8n template uses standard built-in nodes (`Schedule Trigger`, `HTTP Request`, `Code`, `IF`, `Telegram`, `Google Sheets`, `Slack`), so it works on both **n8n Cloud** and **self-hosted n8n**.
